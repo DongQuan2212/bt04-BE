@@ -1,20 +1,24 @@
+// src/routes/api.js
 import express from "express";
-import { register, login, forgotPasswordController, resetPasswordController } from "../controllers/authController.js";
-import {profileController} from "../controllers/profileController.js";
-import { registerRateLimit, loginRateLimit, forgotPasswordRateLimit } from "../middleware/rateLimit.js";
-import { verifyToken, authorizeRoles } from "../middleware/authMiddleware.js";
+import authRoutes from "./auth.router.js";
+import customerRoutes from "./customer.routes.js";
+import staffRoutes from "./staff.routes.js";
+import adminRoutes from "./admin.routes.js";
+import profileRoutes from "./profile.routes.js";
+import { protect } from "../middleware/protect.js";
+import { authorize } from "../middleware/authorize.js";
+
 const router = express.Router();
 
-//api admin
-router.get("/admin", verifyToken,authorizeRoles("admin"),profileController)
-router.get("/admin/users", verifyToken,authorizeRoles("admin"))
+// PUBLIC ROUTES
+router.use("/auth", authRoutes);
+router.use("/", customerRoutes);
 
-router.delete("/admin/users/:id", verifyToken, authorizeRoles("admin"));
-// api user
-router.post("/register",registerRateLimit ,register);
-router.post("/login",loginRateLimit, login);
-router.post("/forgot-password",forgotPasswordRateLimit, forgotPasswordController);
-router.post("/reset-password/:token", resetPasswordController);
-router.get("/profile",verifyToken, profileController);
+// PROTECTED ROUTES
+router.use("/me", profileRoutes);
+
+// STAFF ROUTES
+router.use("/staff", protect, authorize("staff", "admin"), staffRoutes);
+
 
 export default router;
