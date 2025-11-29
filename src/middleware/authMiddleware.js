@@ -9,23 +9,14 @@ export const verifyToken = (req, res, next) => {
     const token = authHeader.split(" ")[1];
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded; // id, email, role
+        req.user = {
+            _id: decoded.id || decoded._id,
+            email: decoded.email,
+            role: decoded.role
+        };
+
         next();
     } catch (err) {
         return res.status(403).json({ success: false, message: "Token hết hạn hoặc không hợp lệ" });
     }
-};
-// Kiểm tra role
-export const authorizeRoles = (...roles) => {
-    return (req, res, next) => {
-        if (!req.user) {
-            return res.status(401).json({ success: false, message: "Chưa đăng nhập" });
-        }
-
-        if (!roles.includes(req.user.role)) {
-            return res.status(403).json({ success: false, message: "Bạn không có quyền truy cập" });
-        }
-
-        next();
-    };
 };

@@ -1,10 +1,11 @@
 import express from "express";
 import dotenv from "dotenv";
+dotenv.config();
 import cors from "cors";
 import connectDB from "./config/database.js";
 import apiRoutes from "./routes/api.js";
 
-dotenv.config();
+
 
 const app = express();
 app.use(cors());

@@ -27,7 +27,23 @@ export const loginService = async ({ email, password }) => {
         { expiresIn: "1d" }
     );
 
-    return { success: true, token };
+    return {
+        success: true,
+        token,
+        user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            avatar: user.avatar,
+            phone: user.phone,
+            gender: user.gender,
+            birthday: user.birthday,
+            bio: user.bio,
+            address: user.address,
+            role: user.role,
+        }
+    };
+
 };
 // services/auth.service.js
 
@@ -49,8 +65,6 @@ export const sendMail = async ({ to, subject, html }) => {
         html,
     });
 };
-
-
 
 export const forgotPasswordService = async (email) => {
     const user = await User.findOne({ email });
@@ -91,3 +105,11 @@ export const resetPasswordService = async (token, password) => {
 
     return { success: true, message: "Đặt lại mật khẩu thành công" };
 };
+
+export const updateProfileService = async (userId, data) => {
+    if (data.birthday) data.birthday = new Date(data.birthday);
+
+    const user = await User.findByIdAndUpdate(userId, data, { new: true });
+    return { success: true, user };
+};
+
