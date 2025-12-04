@@ -13,21 +13,17 @@ const bookingSchema = new mongoose.Schema(
         table: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Table",
-            // Bàn được gán sau khi hệ thống tìm bàn phù hợp
         },
 
         arrivalTime: {
             type: Date,
             required: true,
-            // Thời gian khách dự kiến đến (ví dụ: 19:00)
         },
 
         estimatedDuration: {
             type: Number,
             default: 120,
-            // Thời lượng dự kiến khách ngồi (phút)
-            // Mặc định 120 phút = 2 tiếng
-            // KHÔNG ép khách rời đi, chỉ dùng để quản lý bàn
+
         },
 
         actualCheckoutTime: {

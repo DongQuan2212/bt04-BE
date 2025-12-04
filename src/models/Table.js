@@ -24,7 +24,6 @@ const tableSchema = new mongoose.Schema(
             type: String,
             enum: ["available", "maintenance"],
             default: "available",
-            // Trạng thái bàn: hoạt động hoặc đang bảo trì
         }
     },
     { timestamps: true }

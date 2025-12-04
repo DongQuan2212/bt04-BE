@@ -1,109 +1,121 @@
-// services/paymentService.js
 import crypto from "crypto";
 import querystring from "qs";
 import Payment from "../models/Payment.js";
 import Booking from "../models/Booking.js";
+import moment from "moment-timezone";
 import { vnpConfig } from "../config/vnpay.js";
 
-const DEPOSIT_AMOUNT = 100000; // 100k cố định như em chọn
+const DEPOSIT_AMOUNT = 100000; // 100.000 VNĐ
 
+function sortObject(obj) {
+    let sorted = {};
+    let str = [];
+    let key;
+    for (key in obj) {
+        if (obj.hasOwnProperty(key)) {
+            str.push(encodeURIComponent(key));
+        }
+    }
+    str.sort();
+    for (key = 0; key < str.length; key++) {
+        sorted[str[key]] = encodeURIComponent(obj[str[key]]).replace(/%20/g, "+");
+    }
+    return sorted;
+}
 export const createPaymentUrl = async (bookingId, ipAddr) => {
     const booking = await Booking.findById(bookingId).populate("user");
-    if (!booking) throw new Error("Booking not found");
-    if (booking.paymentStatus === "paid") throw new Error("Đã thanh toán rồi");
+    if (!booking) throw new Error("Booking không tồn tại");
+    if (booking.paymentStatus === "paid") throw new Error("Booking đã được thanh toán");
 
-    const date = new Date();
-    const createDate = date.toISOString().slice(0, 19).replace(/[-T:]/g, "");
-    const orderId = Date.now().toString();
-
-    // Fix: Encode OrderInfo UTF-8
-    const orderInfo = encodeURIComponent(`Thanh toan coc dat ban #${booking._id}`);
-
-    let vnp_Params = {
-        vnp_Version: '2.1.0',
-        vnp_Command: 'pay',
-        vnp_TmnCode: vnpConfig.vnp_TmnCode,
-        vnp_Locale: 'vn',
-        vnp_CurrCode: 'VND',
-        vnp_TxnRef: orderId,
-        vnp_OrderInfo: orderInfo,  // Đã encode
-        vnp_OrderType: '160045',   // ID chuẩn cho "other" (fix lỗi format)
-        vnp_Amount: (DEPOSIT_AMOUNT * 100).toString(),  // Chuyển thành string để chắc chắn
-        vnp_ReturnUrl: vnpConfig.vnp_ReturnUrl,
-        vnp_IpnUrl: vnpConfig.vnp_IpnUrl,
-        vnp_CreateDate: createDate,
-        vnp_ExpireDate: new Date(date.getTime() + 15 * 60000)
-            .toISOString()
-            .slice(0, 19)
-            .replace(/[-T:]/g, ""),
-        vnp_IpAddr: ipAddr || '127.0.0.1',
-    };
-
-    // Tạo payment record
     const payment = await Payment.create({
         booking: booking._id,
         user: booking.user._id,
         amount: DEPOSIT_AMOUNT,
-        vnp_TxnRef: orderId,
+        status: "pending"
     });
+    const txnRef = payment._id.toString();
+    const createDate = moment().tz("Asia/Ho_Chi_Minh").format("YYYYMMDDHHmmss");
+    const expireDate = moment().tz("Asia/Ho_Chi_Minh").add(15, "minutes").format("YYYYMMDDHHmmss");
+    // IP phải chuẩn IPv4
+    if (!ipAddr || ipAddr.includes("::") || ipAddr === "::1") {
+        ipAddr = "127.0.0.1";
+    }
+    // Tạo params theo đúng tài liệu VNPay
+    let vnp_Params = {};
+    vnp_Params['vnp_Version'] = '2.1.0';
+    vnp_Params['vnp_Command'] = 'pay';
+    vnp_Params['vnp_TmnCode'] = vnpConfig.vnp_TmnCode;
+    vnp_Params['vnp_Locale'] = 'vn';
+    vnp_Params['vnp_CurrCode'] = 'VND';
+    vnp_Params['vnp_TxnRef'] = txnRef;
+    vnp_Params['vnp_OrderInfo'] = 'Thanh toan coc dat ban ' + booking._id;
+    vnp_Params['vnp_OrderType'] = 'other';
+    vnp_Params['vnp_Amount'] = (DEPOSIT_AMOUNT * 100).toString();
+    vnp_Params['vnp_ReturnUrl'] = vnpConfig.vnp_ReturnUrl;
+    vnp_Params['vnp_IpAddr'] = ipAddr;
+    vnp_Params['vnp_CreateDate'] = createDate;
+    vnp_Params['vnp_ExpireDate'] = expireDate;
+    vnp_Params = sortObject(vnp_Params);
+    const signData = querystring.stringify(vnp_Params, { encode: false });
+    const hmac = crypto.createHmac("sha512", vnpConfig.vnp_HashSecret);
+    const signed = hmac.update(Buffer.from(signData, 'utf-8')).digest("hex");
 
-    // Sort params alphabetically (VNPAY yêu cầu strict order)
-    const sortedParams = Object.keys(vnp_Params)
-        .sort()
-        .map(key => `${key}=${vnp_Params[key]}`)
-        .join('&');
+    vnp_Params['vnp_SecureHash'] = signed;
+    const paymentUrl = vnpConfig.vnp_Url + '?' + querystring.stringify(vnp_Params, { encode: false });
 
-    const signData = crypto
-        .createHmac("sha512", vnpConfig.vnp_HashSecret)
-        .update(new Buffer.from(sortedParams, 'utf8'))
-        .digest("hex");
-
-    vnp_Params.vnp_SecureHash = signData;
-
-    // Query string với encode false cho special chars
-    const queryString = Object.keys(vnp_Params)
-        .sort()
-        .map(key => `${key}=${encodeURIComponent(vnp_Params[key])}`)
-        .join('&');
-
-    const paymentUrl = vnpConfig.vnp_Url + '?' + queryString;
-
-    // Debug log
-    console.log('=== VNPAY DEBUG ===');
-    console.log('Sorted for hash:', sortedParams);
-    console.log('SecureHash:', signData);
-    console.log('Full URL:', paymentUrl);
-    console.log('==================');
+    payment.vnp_TxnRef = txnRef;
+    await payment.save();
 
     return { paymentUrl, payment };
 };
 
 export const handleVnpayIpn = async (vnp_Params) => {
-    let vnp_SecureHash = vnp_Params.vnp_SecureHash;
-    delete vnp_Params.vnp_SecureHash;
-    delete vnp_Params.vnp_SecureHashType;
 
-    const sorted = querystring.stringify(vnp_Params, { encode: false });
-    const computedHash = crypto
-        .createHmac("sha512", vnpConfig.vnp_HashSecret)
-        .update(sorted)
-        .digest("hex");
+    // FIX: Convert null-prototype object to normal object
+    vnp_Params = JSON.parse(JSON.stringify(vnp_Params));
 
-    if (vnp_SecureHash !== computedHash) return { RspCode: "97", Message: "Checksum fail" };
+    const secureHash = vnp_Params['vnp_SecureHash'];
 
-    const orderId = vnp_Params.vnp_TxnRef;
-    const rspCode = vnp_Params.vnp_ResponseCode;
+    delete vnp_Params['vnp_SecureHash'];
+    delete vnp_Params['vnp_SecureHashType'];
+
+    // Sắp xếp params
+    vnp_Params = sortObject(vnp_Params);
+
+    const signData = querystring.stringify(vnp_Params, { encode: false });
+
+    const hmac = crypto.createHmac("sha512", vnpConfig.vnp_HashSecret);
+    const signed = hmac.update(Buffer.from(signData, 'utf-8')).digest("hex");
+
+    console.log("=== IPN VERIFY ===");
+    console.log("Received Hash:", secureHash);
+    console.log("Computed Hash:", signed);
+    console.log("Match:", secureHash === signed);
+    console.log("==================");
+
+    if (secureHash !== signed) {
+        return { RspCode: "97", Message: "Invalid Signature" };
+    }
+
+    const orderId = vnp_Params['vnp_TxnRef'];
+    const rspCode = vnp_Params['vnp_ResponseCode'];
 
     const payment = await Payment.findOne({ vnp_TxnRef: orderId });
-    if (!payment) return { RspCode: "01", Message: "Order not found" };
+    if (!payment) {
+        return { RspCode: "01", Message: "Order not found" };
+    }
+
+    if (payment.status !== "pending") {
+        return { RspCode: "02", Message: "Order already confirmed" };
+    }
 
     if (rspCode === "00") {
         payment.status = "success";
         payment.paidAt = new Date();
-        payment.vnp_TransactionNo = vnp_Params.vnp_TransactionNo;
+        payment.vnp_TransactionNo = vnp_Params['vnp_TransactionNo'] || "";
         payment.vnp_ResponseCode = rspCode;
-        payment.vnp_BankCode = vnp_Params.vnp_BankCode;
-        payment.vnp_PayDate = vnp_Params.vnp_PayDate;
+        payment.vnp_BankCode = vnp_Params['vnp_BankCode'] || "";
+        payment.vnp_PayDate = vnp_Params['vnp_PayDate'] || "";
         await payment.save();
 
         await Booking.findByIdAndUpdate(payment.booking, {
@@ -114,7 +126,10 @@ export const handleVnpayIpn = async (vnp_Params) => {
         return { RspCode: "00", Message: "Confirm Success" };
     } else {
         payment.status = "failed";
+        payment.vnp_ResponseCode = rspCode;
         await payment.save();
-        return { RspCode: "24", Message: "Payment failed" };
+
+        return { RspCode: "00", Message: "Confirm Success" };
     }
 };
+

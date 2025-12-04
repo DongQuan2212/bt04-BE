@@ -25,15 +25,25 @@ import {
     getUserBookings,
     getBookingById,
     updateBooking,
-    deleteBooking
+    deleteBooking,
+
 } from "../controllers/bookingController.js";
 
 import { createVnpayPayment, vnpayReturn, vnpayIpn } from "../controllers/paymentController.js";
+import {
+    getRevenueByDay,
+    getRevenueByWeek,
+    getRevenueByMonth,
+    getTopCustomers,
+    getSummaryToday,
+    getSummaryMonth
+} from "../controllers/staff/staffController.js";
 
 import {uploadThumbnail} from "../middleware/upload.js";
 import authorize from "../middleware/authorize.js";
 import protect from "../middleware/protect.js";
 import {verifyToken} from "../middleware/authMiddleware.js";
+
 const router = express.Router();
 
 
@@ -54,8 +64,6 @@ router.put("/profile", updateProfileController);
 router.get("/tables/available", verifyToken, getAvailableTables);
 router.get("/tables/:id", verifyToken,getTableById); // Lấy cái table
 
-// Booking
-
 router.post("/tables/:id/booking", verifyToken, createBookingForTable);
 router.get("/booking", verifyToken,  getUserBookings); // Xem booking cua minh
 router.get("/booking/:id", verifyToken,  getBookingById); // Xem chi tiet cai booking do
@@ -73,6 +81,17 @@ router.get("/payments/vnpay_ipn", vnpayIpn);
 // Staff
 
 router.use(protect, authorize("staff")); // BẮT BUỘC STAFF
+
+router.get("/staff/revenue/day", getRevenueByDay);
+router.get("/staff/revenue/week", getRevenueByWeek);
+router.get("/staff/revenue/month", getRevenueByMonth);
+
+router.get("/staff/top-customers", getTopCustomers);
+
+router.get("/staff/summary/today", getSummaryToday);
+router.get("/staff/summary/month", getSummaryMonth);
+
+
 //Table
 router.post("/staff/tables", verifyToken, createTable); // Tao bàn
 router.put("/staff/tables/:id", verifyToken, updateTable); // Cập nhật
